@@ -1,0 +1,17 @@
+{
+  "feature": {
+    "type": "mfcc_stats",
+    "n_mfcc": 40,
+    "agg": [
+      "mean",
+      "std"
+    ],
+    "sr": 8000
+  },
+  "model": {
+    "type": "SVC(rbf)",
+    "C": 10.0,
+    "gamma": "scale"
+  },
+  "random_state": 42
+}
