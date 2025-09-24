@@ -261,6 +261,7 @@ def main():
         epilog="""
 Examples:
   python predict_hybrid.py audio_file.wav              # Auto-select best approach
+  python predict_hybrid.py --batch data/fsdd/recordings/
   python predict_hybrid.py --force traditional audio_file.wav  # Force traditional ML
   python predict_hybrid.py --force llm audio_file.wav          # Force OpenAI LLM
   python predict_hybrid.py --force local audio_file.wav        # Force local Whisper
@@ -273,6 +274,11 @@ Examples:
         "audio_path",
         nargs="?",
         help="Path to audio file for prediction"
+    )
+
+    parser.add_argument(
+        "--batch",
+        help="Directory of .wav files to process in batch"
     )
     
     parser.add_argument(
@@ -305,6 +311,12 @@ Examples:
         help="Confidence threshold for traditional ML (default: 0.7)"
     )
     
+    parser.add_argument(
+        "--local",
+        action="store_true",
+        help="Use local Whisper for all predictions (no OpenAI API calls)"
+    )
+    
     args = parser.parse_args()
     
     # Initialize classifier
@@ -315,6 +327,49 @@ Examples:
     except Exception as e:
         print(f"❌ Error: {e}")
         return 1
+
+    # Batch mode
+    if args.batch:
+        batch_dir = Path(args.batch)
+        if not batch_dir.exists() or not batch_dir.is_dir():
+            print(f"❌ Error: Directory '{batch_dir}' not found")
+            return 1
+        wav_files = sorted(batch_dir.glob("*.wav"))
+        if not wav_files:
+            print(f"❌ No .wav files found in {batch_dir}")
+            return 1
+        print(f"🔎 Found {len(wav_files)} .wav files in {batch_dir}")
+        results = []
+        correct = 0
+        total = 0
+        for wav in wav_files:
+            if args.local:
+                result = classifier._predict_local(str(wav))
+            else:
+                result = classifier.predict(str(wav), force_approach=args.force)
+            # Try to extract ground truth from filename (e.g. 3_george_17.wav)
+            gt_digit = wav.name.split('_')[0] if '_' in wav.name else None
+            result['file'] = str(wav)
+            result['ground_truth'] = gt_digit
+            results.append(result)
+            pred = result.get('predicted_digit')
+            if gt_digit is not None and pred is not None and pred.isdigit():
+                if pred == gt_digit:
+                    correct += 1
+                total += 1
+            print(f"{wav.name}: predicted={pred} ground_truth={gt_digit} approach={result.get('approach')}")
+
+        if total > 0:
+            acc = correct / total * 100
+            print(f"\n✅ Accuracy: {correct}/{total} = {acc:.2f}%")
+        else:
+            print("\n(No ground truth found in filenames for accuracy calculation)")
+
+        if args.output:
+            with open(args.output, 'w') as f:
+                json.dump(results, f, indent=2)
+            print(f"\n💾 Results saved to {args.output}")
+        return 0
     
     # Run demo if requested
     if args.demo:
